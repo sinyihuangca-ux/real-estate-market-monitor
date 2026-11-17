@@ -6,11 +6,11 @@ def analyze_property_tax_baseline():
     print("Loading City of Vancouver Open Data (2025 & 2026)...") 
  
     try: 
-        df_2025 = pd.read_csv("property-tax-report 2025.csv", low_memory=False) 
-        df_2026 = pd.read_csv("property-tax-report 2026.csv", low_memory=False) 
+        df_2025 = pd.read_csv("data/property-tax-report 2025.csv", low_memory=False) 
+        df_2026 = pd.read_csv("data/property-tax-report 2026.csv", low_memory=False) 
     except FileNotFoundError as e: 
-        print(f"Missing CSV files: {e}. Please place them in the root directory.") 
-        return 
+        print(f"Missing CSV files: {e}. Please place them in the 'data/' directory.") 
+        return
  
     # Filter for Residential Land properties 
     cond_25 = (df_2025["LEGAL_TYPE"] == "LAND") & ( 

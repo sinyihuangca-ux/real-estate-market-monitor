@@ -84,12 +84,12 @@ def run_daily_pipeline():
     } 
  
     df_new = pd.DataFrame([new_row]) 
-    file_path = "market_monitor_log.csv" 
+    file_path = "data/market_monitor_log.csv" 
  
     if os.path.exists(file_path): 
         df_new.to_csv(file_path, mode="a", header=False, index=False) 
     else: 
-        df_new.to_csv(file_path, mode="w", header=True, index=False) 
+        df_new.to_csv(file_path, mode="w", header=True, index=False)
  
     print(f"[{today}] Successfully logged daily market data!") 
  

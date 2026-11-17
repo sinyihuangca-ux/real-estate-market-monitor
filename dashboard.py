@@ -23,10 +23,11 @@ st.markdown(
 @st.cache_data 
 def load_historical_data(): 
     try: 
-        df = pd.read_csv("market_monitor_log.csv", parse_dates=["Date"]) 
+        df = pd.read_csv("data/market_monitor_log.csv", parse_dates=["Date"]) 
         if len(df) < 10: 
             raise FileNotFoundError 
     except FileNotFoundError: 
+
         # Generate robust mock data for Sep-Oct 2026 (61 days) if log is empty 
         dates = pd.date_range(start="2026-09-01", end="2026-10-31", freq="D") 
         np.random.seed(42) 
