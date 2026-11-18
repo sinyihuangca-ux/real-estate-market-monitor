@@ -1,53 +1,43 @@
-import pandas as pd 
- 
- 
-def analyze_property_tax_baseline(): 
-    """Load City of Vancouver property tax reports and compute regional land value shifts.""" 
-    print("Loading City of Vancouver Open Data (2025 & 2026)...") 
- 
-    try: 
-        df_2025 = pd.read_csv("data/property-tax-report 2025.csv", low_memory=False) 
-        df_2026 = pd.read_csv("data/property-tax-report 2026.csv", low_memory=False) 
-    except FileNotFoundError as e: 
-        print(f"Missing CSV files: {e}. Please place them in the 'data/' directory.") 
+import pandas as pd
+
+
+def analyze_property_tax_baseline():
+    """Use the clean Step 1 data to compare neighbourhood value changes (2025 to 2026)."""
+    print("Loading clean Vancouver homes data (from Step 1)...")
+
+    try:
+        homes = pd.read_csv("data/vancouver_homes_clean.csv")
+    except FileNotFoundError as e:
+        print(f"Missing file: {e}. Please put vancouver_homes_clean.csv in the 'data/' folder.")
         return
- 
-    # Filter for Residential Land properties 
-    cond_25 = (df_2025["LEGAL_TYPE"] == "LAND") & ( 
-        df_2025["ZONING_CLASSIFICATION"] == "Residential" 
-    ) 
-    cond_26 = (df_2026["LEGAL_TYPE"] == "LAND") & ( 
-        df_2026["ZONING_CLASSIFICATION"] == "Residential" 
-    ) 
- 
-    df_25_res = df_2025[cond_25][ 
-        ["PID", "NEIGHBOURHOOD_CODE", "CURRENT_LAND_VALUE"] 
-    ].rename(columns={"CURRENT_LAND_VALUE": "VALUE_2025"}) 
-    df_26_res = df_2026[cond_26][ 
-        ["PID", "NEIGHBOURHOOD_CODE", "CURRENT_LAND_VALUE"] 
-    ].rename(columns={"CURRENT_LAND_VALUE": "VALUE_2026"}) 
- 
-    # Merge datasets on PID and Neighbourhood 
-    merged = pd.merge( 
-        df_25_res, df_26_res, on=["PID", "NEIGHBOURHOOD_CODE"] 
-    ).dropna() 
-    merged["PCT_CHANGE"] = ( 
-        (merged["VALUE_2026"] - merged["VALUE_2025"]) / merged["VALUE_2025"] 
+
+    # The clean file is already filtered (LAND + Residential), matched by FOLIO,
+    # and cleaned (no $0 values, no extreme changes). So no filtering or merging needed.
+
+    # Land-only change (same idea as the old code)
+    homes["LAND_PCT_CHANGE"] = (
+        (homes["CURRENT_LAND_VALUE_2026"] - homes["CURRENT_LAND_VALUE_2025"])
+        / homes["CURRENT_LAND_VALUE_2025"]
     ) * 100
 
-     
- 
-    # Aggregate by neighbourhood 
-    summary = ( 
-        merged.groupby("NEIGHBOURHOOD_CODE")["PCT_CHANGE"] 
-        .agg(["count", "mean", "median"]) 
-        .reset_index() 
-    ) 
-    summary = summary.sort_values(by="median", ascending=False) 
- 
-    print("\n=== Top Neighbourhood Land Value Valuation Shifts (2025 to 2026) ===") 
-    print(summary.head(10).to_string(index=False)) 
- 
- 
-    if __name__ == "__main__": 
-        analyze_property_tax_baseline()
+    # Aggregate by neighbourhood (with names instead of codes)
+    summary = (
+        homes.groupby("neighbourhood")
+        .agg(
+            homes=("FOLIO", "count"),
+            median_total_change=("pct_change", "median"),
+            median_land_change=("LAND_PCT_CHANGE", "median"),
+        )
+        .query("homes >= 50")          # skip tiny areas
+        .round(1)
+        .reset_index()
+        .sort_values(by="median_total_change", ascending=False)
+    )
+
+    print("\n=== Neighbourhood Value Changes (2025 to 2026) ===")
+    print(summary.to_string(index=False))
+    return summary
+
+
+if __name__ == "__main__":
+    analyze_property_tax_baseline()
