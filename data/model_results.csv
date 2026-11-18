@@ -1,0 +1,9 @@
+item,value
+homes_analyzed,14337.0
+median_change_pct,-5.58
+baseline_mae,3.11
+model_mae,1.81
+priciest_25pct_change,-6.69
+cheapest_25pct_change,-5.45
+oldest_homes_change,-5.87
+newest_homes_change,-4.57
