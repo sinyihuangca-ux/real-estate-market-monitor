@@ -1,5 +1,3 @@
-import os
-
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -20,7 +18,7 @@ st.set_page_config(
 st.title("Why Did Vancouver Home Values Change? (2025 → 2026)")
 st.markdown(
     "Built from **City of Vancouver property data**, the **Bank of Canada Valet API**, "
-    "**Google News headlines**, a **Random Forest model** and a **Gemini AI agent**. "
+    "**Google News headlines**, a **Random Forest model** and **VADER sentiment analysis**. "
     "Values are BC Assessment values for July 1, 2024 vs July 1, 2025."
 )
 
@@ -36,17 +34,14 @@ def load_data():
     homes = homes.dropna(subset=["age"])
 
     rates = pd.read_csv(f"{DATA}/interest_rates.csv", parse_dates=["date"]).sort_values("date")
-    news = pd.read_csv(f"{DATA}/news_headlines.csv", parse_dates=["date"])
+    news = pd.read_csv(f"{DATA}/news_sentiment.csv", parse_dates=["date"])   # Step 4: headlines + VADER scores
     monthly = pd.read_csv(f"{DATA}/monthly_summary.csv")
     monthly = monthly[monthly["headlines"] > 0]   # drop the empty last month
-
-    report = None
-    if os.path.exists(f"{DATA}/agent_report.csv"):
-        report = pd.read_csv(f"{DATA}/agent_report.csv").iloc[0]
-    return homes, rates, news, monthly, report
+    mood = pd.read_csv(f"{DATA}/monthly_sentiment.csv")
+    return homes, rates, news, monthly, mood
 
 
-homes, rates, news, monthly, report = load_data()
+homes, rates, news, monthly, mood = load_data()
 
 
 # ---------- Train the prediction model (Step 3 idea) ----------
@@ -103,9 +98,14 @@ col3.metric(
     f"{rates['rate'].iloc[-1] - rates['rate'].iloc[0]:+.2f} pts in the year",
 )
 col4.metric(
-    "Model error (MAE)",
+    "Estimator error (MAE)",
     f"{model_mae:.2f} pts",
     f"{(1 - model_mae / baseline_mae) * 100:.0f}% better than a simple guess",
+)
+st.caption(
+    "Estimator error = the sidebar model, which uses price, land share, age, zone and neighbourhood. "
+    "The full Step 3 model also uses last year's change, so it is more accurate (MAE 1.81, 42% better). "
+    "Homes analyzed excludes homes with no year built."
 )
 
 st.divider()
@@ -145,7 +145,7 @@ fig2.update_layout(
     margin=dict(l=10, r=10, t=10, b=10),
 )
 st.plotly_chart(fig2, width="stretch")
-st.caption("The rate fell from 4.75% to 2.75%, yet home values still dropped. That's the puzzle the agent explains below.")
+st.caption("The rate fell from 4.75% to 2.75%, yet home values still dropped. The news mood below helps explain that puzzle.")
 
 # ---------- Chart 3: price group & age ----------
 st.subheader("🏷️ Did expensive or older homes drop more?")
@@ -161,39 +161,67 @@ for col, groups, title in [(c1, price_groups, "By price"), (c2, age_groups, "By 
 
 st.divider()
 
-# ---------- Bottom: AI agent report & headlines ----------
-col_left, col_right = st.columns([1.3, 1])
+# ---------- News mood (VADER sentiment) ----------
+st.subheader("🧠 News mood: VADER sentiment analysis")
+st.markdown(
+    "VADER scores each headline from **−1 (very negative)** to **+1 (very positive)**. "
+    "Scores of 0.05 or more count as positive, −0.05 or less as negative, the rest as neutral."
+)
+m1, m2, m3 = st.columns(3)
+m1.metric("Average headline score", f"{news['sentiment'].mean():+.3f}", "close to neutral")
+m2.metric("Negative headlines", f"{(news['mood'] == 'negative').mean() * 100:.0f}%", f"{(news['mood'] == 'negative').sum()} of {len(news)}")
+worst = mood.loc[mood["avg_sentiment"].idxmin()]
+m3.metric("Most negative month", worst["month"], f"{worst['avg_sentiment']:+.3f} · {worst['pct_negative']:.0f}% negative")
 
-with col_left:
-    st.subheader("🤖 AI Agent Report")
-    if report is None:
-        st.warning("No agent report yet. Run agent.py first to create data/agent_report.csv.")
-    else:
-        st.markdown("**Main reasons:**")
-        for reason in str(report["Main_Reasons"]).split(" | "):
-            st.markdown(f"- {reason}")
-        st.markdown(f"**Why prices fell even though rates were cut:** {report['Rate_Puzzle']}")
-        st.markdown(f"**Market story:** {report['News_Summary']}")
-        st.markdown(f"**Neighbourhoods:** {report['Neighbourhood_Insight']}")
-        st.caption("The news may help explain the change. It does not prove the cause.")
+fig3 = go.Figure()
+fig3.add_trace(go.Bar(
+    x=mood["month"], y=mood["avg_sentiment"], name="Average sentiment",
+    marker_color=["#C2560E" if v < 0 else "#0F7B6C" for v in mood["avg_sentiment"]],
+    hovertemplate="%{x}: %{y:+.3f}<extra></extra>",
+))
+fig3.add_trace(go.Scatter(
+    x=mood["month"], y=mood["rate_end_of_month"], name="BoC rate (%)", yaxis="y2",
+    line=dict(color="#0F4C5C", width=3), mode="lines+markers",
+))
+fig3.update_layout(
+    height=400,
+    yaxis=dict(title="Average sentiment (−1 to +1)", zeroline=True),
+    yaxis2=dict(title="Rate (%)", overlaying="y", side="right"),
+    legend=dict(orientation="h", y=1.1),
+    margin=dict(l=10, r=10, t=10, b=10),
+)
+st.plotly_chart(fig3, width="stretch")
 
-with col_right:
-    st.subheader("📱 Realtor Social Media Draft")
-    if report is not None:
-        st.info(report["Social_Post_Draft"])
-    st.download_button(
-        label="Download neighbourhood results (CSV)",
-        data=by_area.to_csv(index=False).encode("utf-8"),
-        file_name="vancouver_neighbourhood_changes.csv",
-        mime="text/csv",
-    )
+c3, c4 = st.columns(2)
+by_topic = (news.assign(topic=news["topic"].str.split(", ")).explode("topic")
+            .groupby("topic")["sentiment"].agg(headlines="count", avg_sentiment="mean")
+            .round(3).sort_values("avg_sentiment").reset_index())
+c3.markdown("**Average sentiment by topic**")
+c3.dataframe(by_topic, width="stretch", hide_index=True)
+c4.markdown("**Most negative headlines**")
+c4.dataframe(news.nsmallest(5, "sentiment")[["date", "headline", "sentiment"]],
+             width="stretch", hide_index=True)
+st.caption("VADER is a general-purpose tool, not built for real estate, so a few scores can be off. "
+           "The news may help explain the price change. It does not prove the cause.")
 
+st.download_button(
+    label="Download neighbourhood results (CSV)",
+    data=by_area.to_csv(index=False).encode("utf-8"),
+    file_name="vancouver_neighbourhood_changes.csv",
+    mime="text/csv",
+)
+
+st.divider()
+
+# ---------- Headline browser ----------
 st.subheader("🔎 Browse the news headlines")
-topics = ["All", "interest_rate", "policy", "supply", "prices", "other"]
-pick_topic = st.selectbox("Topic", topics)
+f1, f2 = st.columns(2)
+pick_topic = f1.selectbox("Topic", ["All", "interest_rate", "policy", "supply", "prices", "other"])
+pick_mood = f2.selectbox("Mood", ["All", "negative", "neutral", "positive"])
 shown = news if pick_topic == "All" else news[news["topic"].str.contains(pick_topic, na=False)]
+shown = shown if pick_mood == "All" else shown[shown["mood"] == pick_mood]
 st.dataframe(
-    shown.sort_values("date")[["date", "source", "topic", "title"]],
+    shown.sort_values("date")[["date", "source", "topic", "mood", "sentiment", "headline"]],
     width="stretch", hide_index=True, height=320,
 )
-st.caption(f"{len(shown)} headlines shown, from Google News RSS.")
+st.caption(f"{len(shown)} headlines shown, from Google News RSS, scored with VADER.")
